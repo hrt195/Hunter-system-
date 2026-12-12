@@ -7,6 +7,7 @@ const {
   ChannelType, MessageFlags, Events,
 } = require('discord.js');
 const raid = require('./raid');
+const warn = require('./warn');
 
 // Token: from the host's environment variables (TOKEN) or from config.json
 let TOKEN = process.env.TOKEN;
@@ -81,7 +82,7 @@ const commands = [
     .addStringOption((o) => o.setName('reason').setDescription('Reason').setRequired(true)),
 ];
 
-commands.push(raid.command);
+commands.push(raid.command, warn.command);
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
@@ -592,6 +593,7 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.isButton() && i.customId === 'close_ticket') return await closeTicket(i);
     if (!i.isChatInputCommand()) return;
     if (i.commandName === 'raid') return await raid.handle(i); // متاح للكل
+    if (i.commandName === 'warn') return await warn.handle(i, g(i.guild.id), save);
 
     if (!i.memberPermissions.has(PermissionFlagsBits.ManageRoles)) {
       return i.reply({ content: '❌ You don\'t have permission to use this.', flags: EPHEMERAL });
