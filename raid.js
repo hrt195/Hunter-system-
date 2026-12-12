@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags, PermissionFlagsBits } = require('discord.js');
 
 const command = new SlashCommandBuilder()
   .setName('raid')
@@ -14,7 +14,8 @@ const command = new SlashCommandBuilder()
       { name: 'PEACE', value: 'PEACE' },
     ))
   .addStringOption(o => o.setName('managed_by').setDescription('منشن المسؤولين عن الرايد').setRequired(true).setMaxLength(300))
-  .addStringOption(o => o.setName('mvps').setDescription('منشن الـ MVPs').setRequired(true).setMaxLength(400))
+  .addStringOption(o => o.setName('mvps').setDescription('منشن الـ MVPs').setRequired(true).setMaxLength(1500))
+  .addStringOption(o => o.setName('super_mvps').setDescription('منشن الـ SUPER MVPs').setRequired(true).setMaxLength(600))
   .addStringOption(o => o.setName('ss').setDescription('رابط الصورة').setRequired(true));
 
 async function handle(interaction) {
@@ -28,21 +29,53 @@ async function handle(interaction) {
     });
   }
 
+  // إذا اكو منشنات بخانة المسؤولين نربطهم بـ &
+  const managers = get('managed_by').match(/<@[!&]?\d+>/g)?.join(' & ') ?? get('managed_by');
+
   const message = [
-    '**SCORE**',
-    `**RAID :** ${interaction.options.getInteger('raid')}`,
-    `**Ally :** ${get('ally')}`,
-    `**Enemy :** ${get('enemy')}`,
-    `**DURATION :** ${get('duration')}`,
-    `**STATUS :** ${get('status')}`,
-    `**RAID MANAGED BY :** ${get('managed_by')}`,
-    `**MVPS :** ${get('mvps')}`,
+    '╭─〔 𝐒𝐂𝐎𝐑𝐄 〕─╮',
+    '',
+    '𝐑𝐀𝐈𝐃:',
+    `╰➤ ${interaction.options.getInteger('raid')}`,
+    '',
+    '𝐄𝐍𝐄𝐌𝐘:',
+    `╰➤ **${get('enemy').trim()}**`,
+    '',
+    '𝐀𝐋𝐋𝐘:',
+    `╰➤ **${get('ally').trim()}**`,
+    '',
+    '𝐃𝐔𝐑𝐀𝐓𝐈𝐎𝐍:',
+    `╰➤ ${get('duration')}`,
+    '',
+    '𝐒𝐓𝐀𝐓𝐔𝐒:',
+    `╰➤ **${get('status')}**`,
+    `# RAID MANGED BY: ${managers}`,
+    '',
+    '𝐌𝐕𝐏𝐒:/**LINE mvps/swaps**',
+    `╰➤ ${get('mvps')}`,
+    '# SUPER 𝐌𝐕𝐏𝐒 :',
+    get('super_mvps'),
+    '**AND ALL IN THE SS**',
+    '**قلي خاص لو نسيتك <a:blk_chococatdance:1295558876099514391>**',
+    '**DM me if I forget you <a:1_star:1454203402547626034>**',
+    '╰────────────────╯',
   ].join('\n');
+
+  if (message.length > 2000) {
+    return interaction.reply({
+      content: `الرسالة أطول من حد الدسكورد (${message.length}/2000)، قلل المنشنات`,
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+
+  // @here و @everyone تشتغل بس إذا صاحب الأمر عنده الصلاحية
+  const parse = ['users'];
+  if (interaction.memberPermissions?.has(PermissionFlagsBits.MentionEveryone)) parse.push('everyone');
 
   await interaction.reply({
     content: message,
     embeds: [new EmbedBuilder().setImage(ss)],
-    allowedMentions: { parse: ['users'] }, // يمنشن الأشخاص فقط
+    allowedMentions: { parse },
   });
 }
 
