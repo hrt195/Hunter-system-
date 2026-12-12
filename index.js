@@ -6,6 +6,7 @@ const {
   EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder,
   ChannelType, MessageFlags, Events,
 } = require('discord.js');
+const raid = require('./raid');
 
 // Token: from the host's environment variables (TOKEN) or from config.json
 let TOKEN = process.env.TOKEN;
@@ -79,6 +80,8 @@ const commands = [
     .addUserOption((o) => o.setName('user').setDescription('The member').setRequired(true))
     .addStringOption((o) => o.setName('reason').setDescription('Reason').setRequired(true)),
 ];
+
+commands.push(raid.command);
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
@@ -588,6 +591,7 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.isButton() && i.customId === 'open_appeal') return await openAppeal(i);
     if (i.isButton() && i.customId === 'close_ticket') return await closeTicket(i);
     if (!i.isChatInputCommand()) return;
+    if (i.commandName === 'raid') return await raid.handle(i); // متاح للكل
 
     if (!i.memberPermissions.has(PermissionFlagsBits.ManageRoles)) {
       return i.reply({ content: '❌ You don\'t have permission to use this.', flags: EPHEMERAL });
