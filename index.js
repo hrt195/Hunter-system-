@@ -8,6 +8,7 @@ const {
 } = require('discord.js');
 const raid = require('./raid');
 const warn = require('./warn');
+const raidline = require('./raidline');
 
 // Token: from the host's environment variables (TOKEN) or from config.json
 let TOKEN = process.env.TOKEN;
@@ -82,11 +83,15 @@ const commands = [
     .addStringOption((o) => o.setName('reason').setDescription('Reason').setRequired(true)),
 ];
 
-commands.push(raid.command, warn.command);
+commands.push(raid.command, warn.command, ...raidline.commands);
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+  intents: [
+    GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent,
+  ],
 });
+raidline.register(client, g, save);
 
 const NOT_SETUP = '⚠️ The system is not set up yet. Run `/blacklist setup` and choose the role and channel first.';
 
@@ -609,6 +614,9 @@ client.on(Events.InteractionCreate, async (i) => {
       return await cmdList(i);
     }
     if (i.commandName === 'unblacklist') return await cmdRemove(i);
+    if (i.commandName === 'raidline' || i.commandName === 'raidlinesetup') {
+      return await raidline.handle(i, g(i.guild.id), save);
+    }
   } catch (e) {
     console.error(e);
     const msg = { content: '❌ Something went wrong.', flags: EPHEMERAL };
