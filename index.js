@@ -599,7 +599,7 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.isButton() && i.customId === 'close_ticket') return await closeTicket(i);
     if (i.isButton() && i.customId.startsWith('panel:')) return await panels.button(i, g(i.guild.id));
     if (!i.isChatInputCommand()) return;
-    if (panels.commands.some((c) => c.name === i.commandName)) return await panels.handle(i);
+    if (panels.commands.some((c) => c.name === i.commandName)) return await panels.handle(i, g(i.guild.id), save);
     if (i.commandName === 'raid') return await raid.handle(i); // متاح للكل
     if (i.commandName === 'warn') return await warn.handle(i, g(i.guild.id), save);
 
