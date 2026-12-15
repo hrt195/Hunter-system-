@@ -10,6 +10,7 @@ const raid = require('./raid');
 const warn = require('./warn');
 const raidline = require('./raidline');
 const panels = require('./panels');
+const roleinfo = require('./roleinfo');
 
 // Token: from the host's environment variables (TOKEN) or from config.json
 let TOKEN = process.env.TOKEN;
@@ -84,7 +85,7 @@ const commands = [
     .addStringOption((o) => o.setName('reason').setDescription('Reason').setRequired(true)),
 ];
 
-commands.push(raid.command, warn.command, ...raidline.commands, ...panels.commands);
+commands.push(raid.command, warn.command, ...raidline.commands, ...panels.commands, ...roleinfo.commands);
 
 const client = new Client({
   intents: [
@@ -595,6 +596,7 @@ client.on(Events.GuildMemberAdd, async (member) => {
 
 client.on(Events.InteractionCreate, async (i) => {
   try {
+    if (i.guild && roleinfo.isMine(i)) return await roleinfo.handle(i, g(i.guild.id), save);
     if (i.isButton() && i.customId === 'open_appeal') return await openAppeal(i);
     if (i.isButton() && i.customId === 'close_ticket') return await closeTicket(i);
     if (i.isButton() && i.customId.startsWith('panel:')) return await panels.button(i, g(i.guild.id));
