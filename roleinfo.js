@@ -1,4 +1,5 @@
 // /roleinfosetup -> admins pick a category, mention a role and write its explanation
+// /unroleinfo    -> admins pick a category, then a role, and that role + its explanation are deleted
 // /role-info     -> sends the "Roles Information" message (with category buttons) to a channel
 // Members press a button and get a private (ephemeral) reply with every role of that category.
 // Every role is shown with the category icon on the right (files in assets/roleicons/).
@@ -36,6 +37,10 @@ const commands = [
     .setDescription('Add roles and their explanations to a category')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder()
+    .setName('unroleinfo')
+    .setDescription('Remove a role and its explanation from a category')
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+  new SlashCommandBuilder()
     .setName('role-info')
     .setDescription('Send the roles information message')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
@@ -53,6 +58,24 @@ const categoryMenu = () =>
   new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder().setCustomId(`${PREFIX}cat`).setPlaceholder('Choose a category')
       .addOptions(Object.entries(CATEGORIES).map(([value, c]) => ({ label: c.label, value, emoji: c.emoji }))));
+
+// Only categories that still have roles
+const removeCategoryMenu = (data) => {
+  const used = Object.entries(CATEGORIES).filter(([k]) => data.roleinfo?.[k]?.length);
+  if (!used.length) return null;
+  return new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder().setCustomId(`${PREFIX}uncat`).setPlaceholder('Choose the category')
+      .addOptions(used.map(([value, c]) => ({ label: c.label, value, emoji: c.emoji }))));
+};
+
+const removeRoleMenu = (guild, data, cat) =>
+  new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder().setCustomId(`${PREFIX}unrole:${cat}`).setPlaceholder('Choose the role to remove')
+      .addOptions((data.roleinfo?.[cat] ?? []).slice(0, 25).map((e) => ({
+        label: (guild.roles.cache.get(e.roleId)?.name ?? `Deleted role (${e.roleId})`).slice(0, 100),
+        description: e.text.replace(/\s+/g, ' ').slice(0, 100),
+        value: e.roleId,
+      }))));
 
 const roleMenu = (cat) =>
   new ActionRowBuilder().addComponents(
@@ -152,6 +175,43 @@ async function handle(i, data, save) {
       return i.reply({ content: '❌ I could not send the message there. Check my permissions in that channel.', flags: EPHEMERAL });
     }
     return i.reply({ content: `✅ Sent to ${channel}`, flags: EPHEMERAL });
+  }
+
+  if (i.isChatInputCommand() && i.commandName === 'unroleinfo') {
+    const menu = removeCategoryMenu(data);
+    if (!menu) return i.reply({ content: '❌ There are no roles added yet.', flags: EPHEMERAL });
+    return i.reply({ content: '**Remove a role:** choose the category', components: [menu], flags: EPHEMERAL });
+  }
+
+  if (i.isStringSelectMenu() && i.customId === `${PREFIX}uncat`) {
+    const cat = i.values[0];
+    if (!data.roleinfo?.[cat]?.length) return i.update({ content: '❌ This category has no roles.', components: [] });
+    return i.update({
+      content: `**${CATEGORIES[cat].emoji} ${CATEGORIES[cat].label}** — choose the role to remove:`,
+      components: [removeRoleMenu(i.guild, data, cat)],
+    });
+  }
+
+  if (i.isStringSelectMenu() && i.customId.startsWith(`${PREFIX}unrole:`)) {
+    const cat = i.customId.split(':')[2];
+    const roleId = i.values[0];
+    const list = data.roleinfo?.[cat] ?? [];
+    const idx = list.findIndex((e) => e.roleId === roleId);
+    if (idx < 0) return i.update({ content: '❌ This role was already removed.', components: [] });
+    list.splice(idx, 1);
+    save();
+    const more = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`${PREFIX}unback`).setLabel('Remove another').setEmoji('🗑️').setStyle(ButtonStyle.Secondary));
+    return i.update({
+      content: `✅ Removed <@&${roleId}> and its explanation from **${CATEGORIES[cat].label}**.`,
+      components: [more],
+      allowedMentions: { parse: [] },
+    });
+  }
+  if (i.isButton() && i.customId === `${PREFIX}unback`) {
+    const menu = removeCategoryMenu(data);
+    if (!menu) return i.update({ content: '✅ No roles left to remove.', components: [] });
+    return i.update({ content: '**Remove a role:** choose the category', components: [menu] });
   }
 
   if (i.isStringSelectMenu() && i.customId === `${PREFIX}cat`) {
