@@ -28,12 +28,22 @@ const commands = [
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
-client.once('clientReady', async () => {
+let registered = false;
+async function register() {
+  if (registered) return;
+  registered = true;
+  console.log(`جاهز: ${client.user.tag} | سيرفرات: ${client.guilds.cache.size}`);
   for (const guild of client.guilds.cache.values()) {
-    await guild.commands.set(commands).catch(console.error);
+    try {
+      await guild.commands.set(commands);
+      console.log(`✅ تسجلت الأوامر بـ ${guild.name}`);
+    } catch (e) {
+      console.error(`❌ فشل التسجيل بـ ${guild.name}:`, e.message);
+    }
   }
-  console.log(`جاهز: ${client.user.tag}`);
-});
+}
+client.once('ready', register);
+client.once('clientReady', register);
 client.on('guildCreate', g => g.commands.set(commands).catch(console.error));
 
 client.on('interactionCreate', async (i) => {
