@@ -1,10 +1,14 @@
-// /rolesetup  -> admins pick a category, mention a role and write its explanation
-// /role-info  -> sends the "Roles Information" message (with category buttons) to a channel
+// /roleinfosetup -> admins pick a category, mention a role and write its explanation
+// /role-info     -> sends the "Roles Information" message (with category buttons) to a channel
 // Members press a button and get a private (ephemeral) reply with every role of that category.
+// Every role is shown with the category icon on the right (files in assets/roleicons/).
+
+const path = require('path');
+const fs = require('fs');
 
 const {
   SlashCommandBuilder, PermissionFlagsBits, ChannelType, MessageFlags,
-  ActionRowBuilder, ButtonBuilder, ButtonStyle,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder,
   StringSelectMenuBuilder, RoleSelectMenuBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder,
   ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder,
@@ -13,20 +17,22 @@ const {
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const PREFIX = 'ri:';
+const ICON_DIR = path.join(__dirname, 'assets', 'roleicons');
 
-// Change the names / emojis here if you want
+// Change the names / emojis / icons here if you want
+// icon = file name inside assets/roleicons/ (shown on the right of every role)
 const CATEGORIES = {
-  owner:   { label: 'Owner Rank',             emoji: '👑' },
-  high:    { label: 'High Rank',              emoji: '⚒️' },
-  staff:   { label: 'Staff',                  emoji: '🔨' },
-  comp:    { label: 'Competitive Staff',      emoji: '🏆' },
-  hosters: { label: 'Hosters',                emoji: '⏱️' },
-  misc:    { label: 'Miscellaneous & Stages', emoji: '💎' },
+  owner:   { label: 'Clan Owner', emoji: '👑', icon: 'owner.png' },
+  high:    { label: 'High Staff', emoji: '⚒️', icon: 'high.png' },
+  mid:     { label: 'Mid Rank',   emoji: '🛡️', icon: 'mid.png' },
+  low:     { label: 'Low Rank',   emoji: '🔰', icon: 'low.png' },
+  hosters: { label: 'Hosters',    emoji: '⏱️', icon: 'hosters.png' },
+  stages:  { label: 'Stages',     emoji: '💎', icon: 'stages.png' },
 };
 
 const commands = [
   new SlashCommandBuilder()
-    .setName('rolesetup')
+    .setName('roleinfosetup')
     .setDescription('Add roles and their explanations to a category')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder()
@@ -95,30 +101,50 @@ async function handle(i, data, save) {
   // Public button: show the roles of a category (only the person who pressed sees it)
   if (i.isButton() && i.customId.startsWith(`${PREFIX}btn:`)) {
     const cat = i.customId.split(':')[2];
+    const c = CATEGORIES[cat];
+    if (!c) return i.reply({ content: 'No roles here yet.', flags: EPHEMERAL });
+    const iconPath = path.join(ICON_DIR, c.icon);
+    const hasIcon = fs.existsSync(iconPath);
     const embeds = [];
     for (const e of data.roleinfo?.[cat] ?? []) {
       const role = i.guild.roles.cache.get(e.roleId);
       if (!role) continue; // role was deleted
-      const embed = new EmbedBuilder().setTitle(`• ${role.name}`).setDescription(e.text).setColor(role.color || 0x5865f2);
-      const img = e.image || role.iconURL({ size: 256 });
+      const embed = new EmbedBuilder().setTitle(`• ${role.name}`).setDescription(e.text).setColor(role.color || 0x2b2d31);
+      const img = e.image || (hasIcon ? `attachment://${c.icon}` : role.iconURL({ size: 256 }));
       if (img) embed.setThumbnail(img);
       embeds.push(embed);
     }
     if (!embeds.length) return i.reply({ content: 'No roles here yet.', flags: EPHEMERAL });
-    return i.reply({ embeds: embeds.slice(0, 10), flags: EPHEMERAL });
+
+    // Discord allows 10 embeds / 6000 characters per message, so a long category is split into several messages
+    const chunks = [];
+    let cur = [], len = 0;
+    for (const em of embeds) {
+      const size = (em.data.title?.length ?? 0) + (em.data.description?.length ?? 0);
+      if (cur.length === 10 || (cur.length && len + size > 5500)) { chunks.push(cur); cur = []; len = 0; }
+      cur.push(em); len += size;
+    }
+    chunks.push(cur);
+    const files = () => (hasIcon ? [new AttachmentBuilder(iconPath, { name: c.icon })] : []);
+
+    await i.reply({ embeds: chunks[0], files: files(), flags: EPHEMERAL });
+    for (const chunk of chunks.slice(1)) {
+      await i.followUp({ embeds: chunk, files: files(), flags: EPHEMERAL });
+    }
+    return;
   }
 
   // Everything below is admin-only
   if (!isAdmin) return deny();
 
-  if (i.isChatInputCommand() && i.commandName === 'rolesetup') {
+  if (i.isChatInputCommand() && i.commandName === 'roleinfosetup') {
     return i.reply({ content: '**Step 1:** choose a category', components: [categoryMenu()], flags: EPHEMERAL });
   }
 
   if (i.isChatInputCommand() && i.commandName === 'role-info') {
     const channel = i.options.getChannel('channel', true);
     const { payload, count } = mainMessage(i.guild, data);
-    if (!count) return i.reply({ content: '❌ No roles added yet. Use `/rolesetup` first.', flags: EPHEMERAL });
+    if (!count) return i.reply({ content: '❌ No roles added yet. Use `/roleinfosetup` first.', flags: EPHEMERAL });
     try {
       await channel.send(payload);
     } catch (e) {
@@ -144,7 +170,7 @@ async function handle(i, data, save) {
               .setStyle(TextInputStyle.Paragraph).setMaxLength(1000).setRequired(true)),
           new ActionRowBuilder().addComponents(
             new TextInputBuilder().setCustomId('image').setLabel('Image URL (optional)')
-              .setStyle(TextInputStyle.Short).setPlaceholder('Leave empty to use the role icon').setRequired(false))));
+              .setStyle(TextInputStyle.Short).setPlaceholder('Leave empty to use the category icon').setRequired(false))));
   }
 
   if (i.isModalSubmit() && i.customId.startsWith(`${PREFIX}modal:`)) {
