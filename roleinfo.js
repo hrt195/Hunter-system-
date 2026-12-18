@@ -129,12 +129,16 @@ async function handle(i, data, save) {
     const iconPath = path.join(ICON_DIR, c.icon);
     const hasIcon = fs.existsSync(iconPath);
     const embeds = [];
+    let needsFile = false;
     for (const e of data.roleinfo?.[cat] ?? []) {
       const role = i.guild.roles.cache.get(e.roleId);
       if (!role) continue; // role was deleted
       const embed = new EmbedBuilder().setTitle(`• ${role.name}`).setDescription(e.text).setColor(role.color || 0x2b2d31);
-      const img = e.image || (hasIcon ? `attachment://${c.icon}` : role.iconURL({ size: 256 }));
+      // Priority: the role's own icon > custom image URL > category icon file
+      const roleIcon = role.iconURL({ size: 256 });
+      const img = roleIcon || e.image || (hasIcon ? `attachment://${c.icon}` : null);
       if (img) embed.setThumbnail(img);
+      if (img === `attachment://${c.icon}`) needsFile = true;
       embeds.push(embed);
     }
     if (!embeds.length) return i.reply({ content: 'No roles here yet.', flags: EPHEMERAL });
@@ -148,7 +152,7 @@ async function handle(i, data, save) {
       cur.push(em); len += size;
     }
     chunks.push(cur);
-    const files = () => (hasIcon ? [new AttachmentBuilder(iconPath, { name: c.icon })] : []);
+    const files = () => (needsFile ? [new AttachmentBuilder(iconPath, { name: c.icon })] : []);
 
     await i.reply({ embeds: chunks[0], files: files(), flags: EPHEMERAL });
     for (const chunk of chunks.slice(1)) {
