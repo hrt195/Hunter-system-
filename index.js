@@ -11,6 +11,7 @@ const warn = require('./warn');
 const raidline = require('./raidline');
 const panels = require('./panels');
 const roleinfo = require('./roleinfo');
+const tagpanel = require('./tagpanel');
 
 // Token: from the host's environment variables (TOKEN) or from config.json
 let TOKEN = process.env.TOKEN;
@@ -85,7 +86,7 @@ const commands = [
     .addStringOption((o) => o.setName('reason').setDescription('Reason').setRequired(true)),
 ];
 
-commands.push(raid.command, warn.command, ...raidline.commands, ...panels.commands, ...roleinfo.commands);
+commands.push(raid.command, warn.command, ...raidline.commands, ...panels.commands, ...roleinfo.commands, ...tagpanel.commands);
 
 const client = new Client({
   intents: [
@@ -601,6 +602,7 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.isButton() && i.customId === 'close_ticket') return await closeTicket(i);
     if (i.isButton() && i.customId.startsWith('panel:')) return await panels.button(i, g(i.guild.id));
     if (!i.isChatInputCommand()) return;
+    if (tagpanel.isMine(i)) return await tagpanel.handle(i, g(i.guild.id), save);
     if (panels.commands.some((c) => c.name === i.commandName)) return await panels.handle(i, g(i.guild.id), save);
     if (i.commandName === 'raid') return await raid.handle(i); // متاح للكل
     if (i.commandName === 'warn') return await warn.handle(i, g(i.guild.id), save);
