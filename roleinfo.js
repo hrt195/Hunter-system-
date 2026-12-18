@@ -18,6 +18,7 @@ const {
 
 const EPHEMERAL = MessageFlags.Ephemeral;
 const PREFIX = 'ri:';
+const WEBHOOK_NAME = 'Roles Information';
 const ICON_DIR = path.join(__dirname, 'assets', 'roleicons');
 
 // Change the names / emojis / icons here if you want
@@ -173,10 +174,16 @@ async function handle(i, data, save) {
     const { payload, count } = mainMessage(i.guild, data);
     if (!count) return i.reply({ content: '❌ No roles added yet. Use `/roleinfosetup` first.', flags: EPHEMERAL });
     try {
-      await channel.send(payload);
+      // Send through a webhook so the sender shows the server's name and icon
+      const hooks = await channel.fetchWebhooks();
+      const hook = hooks.find((h) => h.name === WEBHOOK_NAME && h.owner?.id === i.client.user.id)
+        ?? await channel.createWebhook({ name: WEBHOOK_NAME });
+      // Discord rejects webhook names containing "discord" or "clyde"
+      const username = /discord|clyde/i.test(i.guild.name) ? WEBHOOK_NAME : i.guild.name.slice(0, 80);
+      await hook.send({ ...payload, username, avatarURL: i.guild.iconURL({ size: 256 }) ?? undefined });
     } catch (e) {
       console.error(e);
-      return i.reply({ content: '❌ I could not send the message there. Check my permissions in that channel.', flags: EPHEMERAL });
+      return i.reply({ content: '❌ I could not send the message there. The bot needs: View Channel, Send Messages, Manage Webhooks.', flags: EPHEMERAL });
     }
     return i.reply({ content: `✅ Sent to ${channel}`, flags: EPHEMERAL });
   }
