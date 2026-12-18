@@ -1,6 +1,6 @@
 // /roleinfosetup -> admins pick a category, mention a role and write its explanation
 // /unroleinfo    -> admins pick a category, then a role, and that role + its explanation are deleted
-// /role-info     -> sends the "Roles Information" message (with category buttons) to a channel
+// /roleinfo     -> sends the "Roles Information" message (with category buttons) to a channel
 // Members press a button and get a private (ephemeral) reply with every role of that category.
 // Every role is shown with the category icon on the right (files in assets/roleicons/).
 
@@ -41,7 +41,7 @@ const commands = [
     .setDescription('Remove a role and its explanation from a category')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
   new SlashCommandBuilder()
-    .setName('role-info')
+    .setName('roleinfo')
     .setDescription('Send the roles information message')
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
     .addChannelOption((o) => o.setName('channel').setDescription('Channel to send the message in')
@@ -164,7 +164,7 @@ async function handle(i, data, save) {
     return i.reply({ content: '**Step 1:** choose a category', components: [categoryMenu()], flags: EPHEMERAL });
   }
 
-  if (i.isChatInputCommand() && i.commandName === 'role-info') {
+  if (i.isChatInputCommand() && i.commandName === 'roleinfo') {
     const channel = i.options.getChannel('channel', true);
     const { payload, count } = mainMessage(i.guild, data);
     if (!count) return i.reply({ content: '❌ No roles added yet. Use `/roleinfosetup` first.', flags: EPHEMERAL });
@@ -258,7 +258,7 @@ async function handle(i, data, save) {
     return i.update({ content: '**Step 1:** choose a category', components: [categoryMenu()] });
   }
   if (i.isButton() && i.customId === `${PREFIX}done`) {
-    return i.update({ content: '✅ Done. Use `/role-info` to send the message.', components: [] });
+    return i.update({ content: '✅ Done. Use `/roleinfo` to send the message.', components: [] });
   }
 }
 
