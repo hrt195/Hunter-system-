@@ -1,5 +1,6 @@
 // Hunter voice assistant: listens in a voice channel, answers by voice.
-//   speech  ->  Whisper (OpenAI-compatible API)  ->  Claude (+ web search)  ->  Fish Audio voice  ->  voice channel
+//   speech  ->  Whisper (OpenAI-compatible API)  ->  AI answer (+ web search)  ->  Fish Audio voice  ->  voice channel
+// The AI is free by default (Groq + optional Tavily search). Set ANTHROPIC_API_KEY to use Claude instead.
 // Every reply ends with "sir". Commands: /hunter join | leave | say
 const { SlashCommandBuilder, MessageFlags, PermissionFlagsBits } = require('discord.js');
 const {
@@ -8,7 +9,6 @@ const {
 } = require('@discordjs/voice');
 const { pipeline, Readable } = require('stream');
 const prism = require('prism-media');
-const Anthropic = require('@anthropic-ai/sdk');
 const { addSir, cleanForSpeech, pcmToWav, isRealSpeech, pickAnswerText } = require('./voice-utils');
 
 const EPHEMERAL = MessageFlags.Ephemeral;
@@ -17,11 +17,13 @@ const BYTES_PER_SEC = PCM_RATE * 2; // 16-bit mono
 const MIN_BYTES = Math.floor(BYTES_PER_SEC * 0.7); // ignore clicks / coughs shorter than 0.7s
 const MAX_BYTES = BYTES_PER_SEC * 30;              // never send more than 30s of speech
 
-const SYSTEM_PROMPT = [
+const systemPrompt = (hasSearch) => [
   'You are Hunter, a voice assistant in the style of Jarvis: calm, polite and quietly witty.',
   'Your answers are spoken aloud, so keep them short (one to three sentences), in plain spoken English.',
   'No markdown, lists, emojis or links.',
-  'Use web search whenever the question needs current or factual information, then give just the answer.',
+  hasSearch
+    ? 'Use web search whenever the question needs current or factual information, then give just the answer.'
+    : 'You cannot browse the web; if you are unsure about something recent, say so briefly instead of guessing.',
   'Always reply in English.',
   'Always end every reply with the word "sir".',
 ].join(' ');
@@ -29,11 +31,18 @@ const SYSTEM_PROMPT = [
 // ───────────── Settings (environment variables) ─────────────
 const env = (k, d = '') => (process.env[k] ?? d).trim();
 const cfg = () => ({
+  // Optional paid brain: if this is set, Claude (with its built-in web search) answers.
   anthropicKey: env('ANTHROPIC_API_KEY'),
   claudeModel: env('CLAUDE_MODEL', 'claude-sonnet-5-5'),
+  // Free brain (default): any OpenAI-compatible chat API. Uses the Groq key from STT_API_KEY unless LLM_API_KEY is set.
+  llmKey: env('LLM_API_KEY') || env('STT_API_KEY'),
+  llmBase: env('LLM_BASE_URL', 'https://api.groq.com/openai/v1').replace(/\/+$/, ''),
+  llmModel: env('LLM_MODEL', 'openai/gpt-oss-120b'),
+  // Optional free web search for the free brain (Tavily).
+  tavilyKey: env('TAVILY_API_KEY'),
   fishKey: env('FISH_API_KEY'),
   fishVoice: env('FISH_VOICE_ID'),
-  fishModel: env('FISH_MODEL', 's2-pro'),
+  fishModel: env('FISH_MODEL', 's2.1-pro-free'),
   sttKey: env('STT_API_KEY'),
   sttBase: env('STT_BASE_URL', 'https://api.groq.com/openai/v1').replace(/\/+$/, ''),
   sttModel: env('STT_MODEL', 'whisper-large-v3-turbo'),
@@ -46,16 +55,17 @@ const cfg = () => ({
 function missingConfig() {
   const c = cfg();
   const miss = [];
-  if (!c.anthropicKey) miss.push('ANTHROPIC_API_KEY');
   if (!c.fishKey) miss.push('FISH_API_KEY');
   if (!c.fishVoice) miss.push('FISH_VOICE_ID');
   if (!c.sttKey) miss.push('STT_API_KEY');
+  if (!c.anthropicKey && !c.llmKey) miss.push('LLM_API_KEY');
   return miss;
 }
 
 let anthropic = null;
 function claude() {
   if (!anthropic) {
+    const Anthropic = require('@anthropic-ai/sdk'); // only loaded when Claude is used
     const Ctor = Anthropic.default ?? Anthropic;
     anthropic = new Ctor({ apiKey: cfg().anthropicKey });
   }
@@ -117,14 +127,10 @@ async function transcribe(wav) {
   return String(data.text ?? '').trim();
 }
 
-// ───────────── Claude (with web search) ─────────────
-async function askClaude(session, userId, text) {
+// ───────────── The brain: free (Groq + Tavily search) or Claude ─────────────
+// Optional paid brain: Claude with its built-in web search (used only if ANTHROPIC_API_KEY is set).
+async function askClaude(history) {
   const c = cfg();
-  const history = session.history.get(userId) ?? [];
-  history.push({ role: 'user', content: text });
-  while (history.length > 10) history.shift();
-  while (history.length && history[0].role !== 'user') history.shift();
-
   const run = async (withSearch) => {
     const messages = [...history];
     let resp;
@@ -132,7 +138,7 @@ async function askClaude(session, userId, text) {
       resp = await claude().messages.create({
         model: c.claudeModel,
         max_tokens: 600,
-        system: SYSTEM_PROMPT,
+        system: systemPrompt(withSearch),
         messages,
         ...(withSearch ? { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }] } : {}),
       });
@@ -149,8 +155,84 @@ async function askClaude(session, userId, text) {
     console.warn('[voice] Claude with web search failed, retrying without it:', e.message);
     resp = await run(false);
   }
+  return pickAnswerText(resp.content);
+}
 
-  const answer = pickAnswerText(resp.content) || 'I could not find an answer to that';
+// Free web search through Tavily (1,000 free searches a month, no card needed).
+async function tavilySearch(query) {
+  const res = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${cfg().tavilyKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: String(query ?? '').slice(0, 300), search_depth: 'basic', max_results: 4, include_answer: true }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`Search failed (${res.status})`);
+  const data = await res.json();
+  const lines = [];
+  if (data.answer) lines.push(`Summary: ${data.answer}`);
+  (data.results ?? []).slice(0, 4).forEach((r, n) => lines.push(`${n + 1}. ${r.title}: ${String(r.content ?? '').slice(0, 350)}`));
+  return lines.join('\n') || 'No results found.';
+}
+
+const SEARCH_TOOL = {
+  type: 'function',
+  function: {
+    name: 'web_search',
+    description: 'Search the web for current or factual information.',
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string', description: 'The search query' } },
+      required: ['query'],
+    },
+  },
+};
+
+// Free brain: any OpenAI-compatible chat API (Groq by default), with optional Tavily web search.
+async function askFree(history) {
+  const c = cfg();
+  const hasSearch = Boolean(c.tavilyKey);
+  const messages = [{ role: 'system', content: systemPrompt(hasSearch) }, ...history];
+
+  for (let round = 0; round < 3; round++) {
+    const body = { model: c.llmModel, messages, max_tokens: 700 };
+    if (hasSearch && round < 2) { body.tools = [SEARCH_TOOL]; body.tool_choice = 'auto'; }
+
+    const res = await fetch(`${c.llmBase}/chat/completions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${c.llmKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(40_000),
+    });
+    if (res.status === 429) throw new Error('The free AI limit was reached for now. Try again in a minute.');
+    if (!res.ok) throw new Error(`AI request failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+    const msg = (await res.json()).choices?.[0]?.message ?? {};
+
+    if (msg.tool_calls?.length) {
+      messages.push({ role: 'assistant', content: msg.content ?? '', tool_calls: msg.tool_calls });
+      for (const call of msg.tool_calls) {
+        let result;
+        try {
+          result = await tavilySearch(JSON.parse(call.function.arguments || '{}').query);
+        } catch (e) {
+          result = `Search failed: ${e.message}`;
+        }
+        messages.push({ role: 'tool', tool_call_id: call.id, content: result });
+      }
+      continue;
+    }
+    return String(msg.content ?? '').trim();
+  }
+  return '';
+}
+
+async function askAI(session, userId, text) {
+  const history = session.history.get(userId) ?? [];
+  history.push({ role: 'user', content: text });
+  while (history.length > 10) history.shift();
+  while (history.length && history[0].role !== 'user') history.shift();
+
+  const answer = (cfg().anthropicKey ? await askClaude(history) : await askFree(history))
+    || 'I could not find an answer to that';
   history.push({ role: 'assistant', content: answer });
   session.history.set(userId, history);
   return answer;
@@ -186,7 +268,7 @@ async function processUtterance(session, { userId, pcm }) {
   const heard = await transcribe(pcmToWav(pcm, PCM_RATE, 1));
   if (!isRealSpeech(heard)) return;
 
-  const answer = addSir(cleanForSpeech(await askClaude(session, userId, heard)));
+  const answer = addSir(cleanForSpeech(await askAI(session, userId, heard)));
 
   if (cfg().logTranscript) {
     const name = session.guild.members.cache.get(userId)?.displayName ?? 'Someone';
@@ -327,3 +409,6 @@ async function handle(i) {
 }
 
 module.exports = { commands, isMine, handle };
+
+// Exposed only so the logic can be tested without Discord (see test-voice-brain.js).
+module.exports._internal = { askFree, askAI, tavilySearch, missingConfig };

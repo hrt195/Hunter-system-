@@ -4,7 +4,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node test-voice-utils.js"
+    "test": "node test-voice-utils.js && node test-voice-brain.js"
   },
   "engines": {
     "node": ">=22.12.0"
