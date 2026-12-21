@@ -13,6 +13,7 @@ const panels = require('./panels');
 const roleinfo = require('./roleinfo');
 const tagpanel = require('./tagpanel');
 const voice = require('./voice');
+const assistant = require('./assistant');
 
 // Token: from the host's environment variables (TOKEN) or from config.json
 let TOKEN = process.env.TOKEN;
@@ -97,6 +98,7 @@ const client = new Client({
   ],
 });
 raidline.register(client, g, save);
+assistant.register(client); // Jarvis text chat + commands
 
 const NOT_SETUP = '⚠️ The system is not set up yet. Run `/blacklist setup` and choose the role and channel first.';
 
