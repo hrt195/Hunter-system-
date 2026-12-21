@@ -210,17 +210,18 @@ function systemPrompt(ctx) {
   ].join(' ');
 }
 
-async function complete(messages) {
+async function complete(messages, model) {
   const base = env('CHAT_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/+$/, '');
   const res = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env('GEMINI_API_KEY')}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: env('CHAT_MODEL', 'gemini-3.8-flash'),
+      model,
+      reasoning_effort: 'low', // faster answers
       messages,
       tools: TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) {
     const error = new Error(`Chat API failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
@@ -230,13 +231,26 @@ async function complete(messages) {
   return (await res.json()).choices[0].message;
 }
 
+// Busy, rate limited or slow main model: switch to the lighter one for the rest of this message.
+const retryable = (e) => e.name === 'TimeoutError' || e.status === 429 || e.status >= 500;
+
 async function ask(ctx, text) {
+  let model = env('CHAT_MODEL', 'gemini-3.8-flash');
+  const backup = env('CHAT_FALLBACK_MODEL', 'gemini-3.5-flash-lite');
   const history = ctx.memory.messages.slice(-HISTORY_SENT).map((m) => ({ role: m.role, content: m.text }));
   while (history.length && history[0].role !== 'user') history.shift();
   const messages = [{ role: 'system', content: systemPrompt(ctx) }, ...history, { role: 'user', content: text }];
 
   for (let step = 0; step < 8; step++) {
-    const reply = await complete(messages);
+    let reply;
+    try {
+      reply = await complete(messages, model);
+    } catch (e) {
+      if (!retryable(e) || model === backup) throw e;
+      console.warn(`[jarvis] ${model} failed, using ${backup}:`, e.message);
+      model = backup;
+      reply = await complete(messages, model);
+    }
     messages.push(reply); // sent back unchanged: Gemini needs the thought signatures inside it
     if (!reply.tool_calls?.length) return String(reply.content ?? '').trim();
     for (const call of reply.tool_calls) {
@@ -299,7 +313,7 @@ async function onMessage(client, msg) {
     await send(answer);
   } catch (e) {
     console.error('[jarvis]', e);
-    await send(e.status === 429 ? 'The free limit is used up for now, try again later, sir' : 'Something went wrong on my side, sir').catch(() => {});
+    await send(e.status === 429 ? 'The free limit is used up for now, try again later, sir' : `Something went wrong on my side (${e.status ?? e.name}), sir`).catch(() => {});
   } finally {
     clearInterval(typing);
   }
