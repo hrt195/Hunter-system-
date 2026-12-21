@@ -1,4 +1,4 @@
-// Offline self-check for the text assistant (fake Discord + fake Claude).
+// Offline self-check for the text assistant (fake Discord + fake Gemini).
 const assert = require('assert');
 const Module = require('module');
 const fs = require('fs');
@@ -21,15 +21,15 @@ const any = new Proxy(class {}, { get: (_, k) => (k === Symbol.toPrimitive ? und
 const load = Module._load;
 Module._load = function (name, ...rest) {
   if (name === 'discord.js') return { Events: { MessageCreate: 'messageCreate' }, ChannelType: any, PermissionFlagsBits: any, ButtonStyle: any };
-  if (name === '@anthropic-ai/sdk') return class { messages = { create: async (req) => {
-    const last = req.messages.at(-1);
-    if (Array.isArray(last?.content)) results.push(...last.content);
-    return script.shift();
-  } }; };
   return load.call(this, name, ...rest);
 };
 fs.writeFileSync = () => {}; fs.renameSync = () => {}; fs.mkdirSync = () => {};
-process.env.ANTHROPIC_API_KEY = 'test';
+process.env.GEMINI_API_KEY = 'test';
+global.fetch = async (_, req) => {
+  const last = JSON.parse(req.body).messages.at(-1);
+  if (last.role === 'tool') results.push(last);
+  return { ok: true, json: async () => ({ choices: [{ message: script.shift() }] }) };
+};
 
 let handler;
 require('./assistant').register({ user: { id: '1' }, on: (_, h) => { handler = h; } });
@@ -51,8 +51,8 @@ function message(content, speakerPos) {
   };
 }
 const banScript = () => [
-  { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't', name: 'ban_member', input: { user_id: TARGET } }] },
-  { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] },
+  { role: 'assistant', tool_calls: [{ id: 't', type: 'function', function: { name: 'ban_member', arguments: JSON.stringify({ user_id: TARGET }) } }] },
+  { role: 'assistant', content: 'Done.' },
 ];
 const run = async (m) => { handler(m); await new Promise((r) => setTimeout(r, 30)); return m; };
 
