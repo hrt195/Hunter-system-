@@ -38,4 +38,22 @@ assert.strictEqual(pickAnswerText([
 ]), 'It is sunny.');
 assert.strictEqual(pickAnswerText([{ type: 'text', text: 'Hello' }]), 'Hello');
 
+// resampling: one second of 44.1 kHz becomes about one second of 48 kHz stereo, across chunks
+const { createResampler, isYes, matchNames } = require('./voice-utils');
+const resample = createResampler(44100);
+let total = 0;
+for (let n = 0; n < 100; n++) total += resample(new Float32Array(441), new Float32Array(441)).length;
+assert.ok(Math.abs(total / 4 - 48000) <= 2, String(total / 4));
+
+assert.strictEqual(isYes('Yes, do it'), true);
+assert.strictEqual(isYes('اي سويها'), true);
+assert.strictEqual(isYes("no, don't"), false);
+assert.strictEqual(isYes('لا'), false);
+assert.strictEqual(isYes('yesterday'), false);
+
+const m = (displayName) => ({ displayName, user: { username: displayName.toLowerCase() } });
+assert.strictEqual(matchNames([m('Ali'), m('Alina')], 'ali').length, 1);
+assert.strictEqual(matchNames([m('Ahmed_1'), m('Ahmed_2')], 'ahmed').length, 2);
+assert.strictEqual(matchNames([m('Ali')], '').length, 0);
+
 console.log('✅ voice helpers OK');

@@ -99,6 +99,7 @@ const client = new Client({
 });
 raidline.register(client, g, save);
 assistant.register(client); // Jarvis text chat + commands
+voice.register(client); // welcome messages set up by voice
 
 const NOT_SETUP = '⚠️ The system is not set up yet. Run `/blacklist setup` and choose the role and channel first.';
 

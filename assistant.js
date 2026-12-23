@@ -330,4 +330,4 @@ function register(client) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, aboveBot, authorize, targetMember, findOne };
