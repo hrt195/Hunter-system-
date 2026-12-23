@@ -63,4 +63,48 @@ function pickAnswerText(content) {
   return join(content.slice(last + 1)) || join(content);
 }
 
-module.exports = { addSir, cleanForSpeech, pcmToWav, isRealSpeech, pickAnswerText };
+// Linear resampler to 48 kHz stereo 16-bit. Keeps its position between chunks.
+function createResampler(inRate, outRate = 48000) {
+  const step = inRate / outRate;
+  let pos = 0;          // position relative to the current chunk; -1..0 = between chunks
+  let prev = [0, 0];
+  return (left, right) => {
+    const n = left.length;
+    const out = Buffer.alloc((Math.ceil((n - pos) / step) + 1) * 4);
+    let bytes = 0;
+    const put = (v) => {
+      out.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32767), bytes);
+      bytes += 2;
+    };
+    for (; pos < n - 1; pos += step) {
+      const i = Math.floor(pos);
+      const f = pos - i;
+      for (const [ch, data] of [left, right].entries()) {
+        const a = i < 0 ? prev[ch] : data[i];
+        put(a + (data[i + 1] - a) * f);
+      }
+    }
+    pos -= n;
+    prev = [left[n - 1], right[n - 1]];
+    return out.subarray(0, bytes);
+  };
+}
+
+const word = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(${list})(?![\\p{L}\\p{N}])`, 'iu');
+const YES = word("yes|yeah|yep|confirm|confirmed|do it|go ahead|نعم|اي|إي|أي|أكد|اكد|أكيد|اكيد|سويها");
+const NO = word("no|not|don't|dont|cancel|stop|wait|لا|لأ|الغي|إلغاء|وكف");
+const isYes = (text) => YES.test(String(text)) && !NO.test(String(text));
+const saysHunter = (text) => /hunter|هنتر|هانتر/i.test(String(text));
+
+// Exact name first; otherwise names that contain what was heard (3+ letters).
+function matchNames(members, spoken) {
+  const norm = (s) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const q = norm(spoken);
+  if (!q) return [];
+  const names = (m) => [m.displayName, m.user.username, m.user.globalName].map(norm).filter(Boolean);
+  const exact = members.filter((m) => names(m).includes(q));
+  if (exact.length || q.length < 3) return exact;
+  return members.filter((m) => names(m).some((n) => n.includes(q)));
+}
+
+module.exports = { addSir, cleanForSpeech, pcmToWav, isRealSpeech, pickAnswerText, createResampler, isYes, saysHunter, matchNames };
