@@ -210,7 +210,7 @@ function systemPrompt(ctx) {
   ].join(' ');
 }
 
-async function complete(messages, model) {
+async function complete(messages, model, tools = TOOLS) {
   const base = env('CHAT_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/+$/, '');
   const res = await fetch(`${base}/chat/completions`, {
     method: 'POST',
@@ -219,7 +219,7 @@ async function complete(messages, model) {
       model,
       reasoning_effort: 'low', // faster answers
       messages,
-      tools: TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
+      tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
     }),
     signal: AbortSignal.timeout(20_000),
   });
@@ -330,4 +330,4 @@ function register(client) {
   });
 }
 
-module.exports = { register, aboveBot, authorize, targetMember, findOne };
+module.exports = { register, complete, retryable, aboveBot, authorize, targetMember, findOne };
